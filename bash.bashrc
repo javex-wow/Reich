@@ -91,10 +91,12 @@ _reich_month() {
 
 _reich_figlet() {
     local font="$1" text="$2"
+    local w=$(( ${COLUMNS:-80} - 6 ))
+    [ "$w" -lt 20 ] && w=20
     case "$font" in
-        1) figlet -f "ANSI Shadow" "$text" 2>/dev/null || figlet -f shadow "$text" 2>/dev/null || figlet "$text" ;;
-        2) figlet -f big "$text" 2>/dev/null || figlet "$text" ;;
-        3) figlet -f slant "$text" 2>/dev/null || figlet "$text" ;;
+        1) figlet -w "$w" -f "ANSI Shadow" "$text" 2>/dev/null || figlet -w "$w" -f shadow "$text" 2>/dev/null || figlet -w "$w" "$text" ;;
+        2) figlet -w "$w" -f big "$text" 2>/dev/null || figlet -w "$w" "$text" ;;
+        3) figlet -w "$w" -f slant "$text" 2>/dev/null || figlet -w "$w" "$text" ;;
     esac
 }
 
@@ -110,7 +112,7 @@ _reich_gradient() {
     local i=0 line idx
     while IFS= read -r line; do
         idx=$(( i < ${#colors[@]} ? i : ${#colors[@]} - 1 ))
-        printf '\033[38;5;88m%s\033[3;38;5;%sm%s\033[0m\n' \
+        printf '\033[38;5;88m%s\033[38;5;%sm%s\033[0m\n' \
             "${trails[$idx]}" "${colors[$idx]}" "$line"
         i=$((i + 1))
     done
@@ -118,15 +120,16 @@ _reich_gradient() {
 
 _reich_banner() {
     command -v figlet >/dev/null 2>&1 || { echo "$(_t no_figlet)"; return; }
-    local red=$'\033[38;5;196m' reset=$'\033[0m'
-    local width=53 line free
+    local red=$'\033[38;5;196m' reset=$'\033[0m' grey=$'\033[38;5;245m'
+    local width=$(( ${COLUMNS:-80} - 2 )) line free
+    [ "$width" -lt 20 ] && width=20
     line="$(printf '─%.0s' $(seq 1 $width))"
     free="$(df -h "$HOME" | awk 'NR==2 {print $4}')"
     printf '\033]12;#0000CD\007'
     echo "${red}╭${line}╮${reset}"
     _reich_figlet "$REICH_FONT" "$REICH_NAME" | _reich_gradient | sed "s/^/${red}│${reset} /"
     echo "${red}│${reset}"
-    echo "${red}╰─[ ${reset}$(date +%d) $(_reich_month) ◆ $(date +%H:%M) ${red}]─[ ${reset}$free $(_t free) ${red}]${reset}"
+    echo "${red}╰─[ ${grey}$(date +%d) $(_reich_month) ◆ $(date +%H:%M) ${red}]─[ ${grey}$free $(_t free) ${red}]${reset}"
     echo
 }
 
@@ -186,7 +189,7 @@ _reich_prompt() {
     files=$(find . -maxdepth 1 -type f 2>/dev/null | wc -l)
     folders=$(find . -maxdepth 1 -mindepth 1 -type d 2>/dev/null | wc -l)
     printf '\033]12;#0000CD\007'
-    PS1="\[\033[38;5;196m\]╭──[ \[\033[1;37m\]root\[\033[38;5;196m\]@\[\033[1;38;5;226m\]termux\[\033[0;38;5;196m\] ]─[ \[\033[1;38;5;39m\]\w\[\033[0;38;5;196m\] ]─[ \[\033[0;37m\]$files $(_t file) · $folders $(_t folder)\[\033[38;5;196m\] ]\n\[\033[38;5;21m\]╰──╼ \[\033[1;38;5;82m\]#\[\033[0m\] "
+    PS1="\[\033[38;5;196m\]╭──[ \[\033[1;37m\]root\[\033[38;5;196m\]@\[\033[1;38;5;226m\]termux\[\033[0;38;5;196m\] ]─[ \[\033[1;38;5;39m\]\w\[\033[0;38;5;196m\] ]─[ \[\033[38;5;245m\]$files $(_t file) · $folders $(_t folder)\[\033[38;5;196m\] ]\n\[\033[38;5;21m\]╰──╼ \[\033[1;38;5;82m\]# \[\033[38;5;21m\]"
 }
 PROMPT_COMMAND="_reich_prompt"
 
@@ -253,36 +256,93 @@ run() {
 }
 
 help() {
+    local red=$'\033[38;5;196m' green=$'\033[38;5;82m' reset=$'\033[0m'
+    local width=$(( ${COLUMNS:-80} - 2 )) line
+    [ "$width" -lt 20 ] && width=20
+    line="$(printf '─%.0s' $(seq 1 $width))"
     echo
+    echo "${red}╭${line}╮${reset}"
     case "$REICH_LANG" in
         tr)
-            echo "  ll [isim|-t|-s]   Dosyaları boyut ve tarihle listeler"
-            echo "  refresh <dosya>   Dosyayı siler ve nano ile açar"
-            echo "  view <dosya>      Dosyayı silmeden nano ile açar"
-            echo "  run <dosya>       Dosyayı kontrol edip çalıştırır"
-            echo "  banner            Banner ismini ve fontunu değiştirir"
-            echo "  languages         Arayüz dilini değiştirir"
-            echo "  help              Bu menüyü gösterir"
+            echo "${red}│${reset}  ${green}ll${reset} [isim|-t|-s]"
+            echo "${red}│${reset}      Dosyaları boyut ve tarihle listeler"
+            echo "${red}│${reset}      ll        ll -t        ll -s"
+            echo "${red}│${reset}"
+            echo "${red}│${reset}  ${green}refresh${reset} <dosya>"
+            echo "${red}│${reset}      Dosyayı siler ve nano ile açar, önce onay sorar"
+            echo "${red}│${reset}      refresh ornek.py"
+            echo "${red}│${reset}"
+            echo "${red}│${reset}  ${green}view${reset} <dosya>"
+            echo "${red}│${reset}      Dosyayı silmeden nano ile açar"
+            echo "${red}│${reset}      view ornek.txt"
+            echo "${red}│${reset}"
+            echo "${red}│${reset}  ${green}run${reset} <dosya>"
+            echo "${red}│${reset}      Dosyayı kontrol edip çalıştırır"
+            echo "${red}│${reset}      run ornek.py"
+            echo "${red}│${reset}"
+            echo "${red}│${reset}  ${green}banner${reset}"
+            echo "${red}│${reset}      İsmi yazın, 3 font alt alta listelenir, seçin"
+            echo "${red}│${reset}"
+            echo "${red}│${reset}  ${green}languages${reset}"
+            echo "${red}│${reset}      Arayüz dilini değiştirir: Türkçe, English, Русский"
+            echo "${red}│${reset}"
+            echo "${red}│${reset}  ${green}help${reset}"
+            echo "${red}│${reset}      Bu menüyü gösterir"
             ;;
         ru)
-            echo "  ll [имя|-t|-s]    Список файлов с размером и датой"
-            echo "  refresh <файл>    Очистить файл и открыть в nano"
-            echo "  view <файл>       Открыть файл в nano без очистки"
-            echo "  run <файл>        Проверить и запустить файл"
-            echo "  banner            Изменить имя и шрифт баннера"
-            echo "  languages         Изменить язык интерфейса"
-            echo "  help              Показать это меню"
+            echo "${red}│${reset}  ${green}ll${reset} [имя|-t|-s]"
+            echo "${red}│${reset}      Список файлов с размером и датой"
+            echo "${red}│${reset}      ll        ll -t        ll -s"
+            echo "${red}│${reset}"
+            echo "${red}│${reset}  ${green}refresh${reset} <файл>"
+            echo "${red}│${reset}      Очистить файл и открыть в nano, сначала спросит"
+            echo "${red}│${reset}      refresh ornek.py"
+            echo "${red}│${reset}"
+            echo "${red}│${reset}  ${green}view${reset} <файл>"
+            echo "${red}│${reset}      Открыть файл в nano без очистки"
+            echo "${red}│${reset}      view ornek.txt"
+            echo "${red}│${reset}"
+            echo "${red}│${reset}  ${green}run${reset} <файл>"
+            echo "${red}│${reset}      Проверить и запустить файл"
+            echo "${red}│${reset}      run ornek.py"
+            echo "${red}│${reset}"
+            echo "${red}│${reset}  ${green}banner${reset}"
+            echo "${red}│${reset}      Введите имя, 3 шрифта покажутся списком, выберите"
+            echo "${red}│${reset}"
+            echo "${red}│${reset}  ${green}languages${reset}"
+            echo "${red}│${reset}      Изменить язык интерфейса: Türkçe, English, Русский"
+            echo "${red}│${reset}"
+            echo "${red}│${reset}  ${green}help${reset}"
+            echo "${red}│${reset}      Показать это меню"
             ;;
         *)
-            echo "  ll [name|-t|-s]   List files with size and date"
-            echo "  refresh <file>    Clear a file and open it in nano"
-            echo "  view <file>       Open a file in nano without clearing it"
-            echo "  run <file>        Check and run a file"
-            echo "  banner            Change banner name and font"
-            echo "  languages         Change interface language"
-            echo "  help              Show this menu"
+            echo "${red}│${reset}  ${green}ll${reset} [name|-t|-s]"
+            echo "${red}│${reset}      List files with size and date"
+            echo "${red}│${reset}      ll        ll -t        ll -s"
+            echo "${red}│${reset}"
+            echo "${red}│${reset}  ${green}refresh${reset} <file>"
+            echo "${red}│${reset}      Clear a file and open it in nano, asks first"
+            echo "${red}│${reset}      refresh ornek.py"
+            echo "${red}│${reset}"
+            echo "${red}│${reset}  ${green}view${reset} <file>"
+            echo "${red}│${reset}      Open a file in nano without clearing it"
+            echo "${red}│${reset}      view ornek.txt"
+            echo "${red}│${reset}"
+            echo "${red}│${reset}  ${green}run${reset} <file>"
+            echo "${red}│${reset}      Check and run a file"
+            echo "${red}│${reset}      run ornek.py"
+            echo "${red}│${reset}"
+            echo "${red}│${reset}  ${green}banner${reset}"
+            echo "${red}│${reset}      Type a name, 3 fonts are listed, pick one"
+            echo "${red}│${reset}"
+            echo "${red}│${reset}  ${green}languages${reset}"
+            echo "${red}│${reset}      Change interface language: Türkçe, English, Русский"
+            echo "${red}│${reset}"
+            echo "${red}│${reset}  ${green}help${reset}"
+            echo "${red}│${reset}      Show this menu"
             ;;
     esac
+    echo "${red}╰${line}╯${reset}"
     echo
 }
 
