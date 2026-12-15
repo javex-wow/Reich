@@ -1,7 +1,7 @@
-
 # REICH
 
 REICH_CONF="$HOME/.reich.conf"
+REICH_REPO_RAW="https://raw.githubusercontent.com/javex-wow/Reich/main"
 REICH_NAME="REICH"
 REICH_FONT="1"
 REICH_LANG="en"
@@ -17,15 +17,9 @@ _reich_load() {
         value="${value%\'}"; value="${value#\'}"
         value="${value%\"}"; value="${value#\"}"
         case "$key" in
-            REICH_NAME)
-                [[ "$value" =~ ^[A-Z0-9]{3,9}$ ]] && REICH_NAME="$value"
-                ;;
-            REICH_FONT)
-                [[ "$value" =~ ^[1-3]$ ]] && REICH_FONT="$value"
-                ;;
-            REICH_LANG)
-                [[ "$value" =~ ^(tr|en|ru)$ ]] && REICH_LANG="$value"
-                ;;
+            REICH_NAME) [[ "$value" =~ ^[A-Z0-9]{3,9}$ ]] && REICH_NAME="$value" ;;
+            REICH_FONT) [[ "$value" =~ ^[1-3]$ ]] && REICH_FONT="$value" ;;
+            REICH_LANG) [[ "$value" =~ ^(tr|en|ru)$ ]] && REICH_LANG="$value" ;;
         esac
     done < "$REICH_CONF"
 }
@@ -47,7 +41,7 @@ _t() {
         tr:folder) echo "klasör" ;; ru:folder) echo "папок" ;; *:folder) echo "folder" ;;
         tr:folders_sec) echo "KLASÖRLER" ;; ru:folders_sec) echo "ПАПКИ" ;; *:folders_sec) echo "FOLDERS" ;;
         tr:files_sec) echo "DOSYALAR" ;; ru:files_sec) echo "ФАЙЛЫ" ;; *:files_sec) echo "FILES" ;;
-        tr:none) echo "yok" ;; ru:none) echo "нет" ;; *:none) echo "none" ;;
+        tr:none) echo "öğe yok" ;; ru:none) echo "пусто" ;; *:none) echo "empty" ;;
         tr:enter_name) echo "Banner ismini yazın" ;;
         ru:enter_name) echo "Введите имя баннера" ;;
         *:enter_name) echo "Enter banner name" ;;
@@ -96,6 +90,24 @@ _t() {
         tr:no_match) echo "ile başlayan dosya yok" ;;
         ru:no_match) echo "нет файлов, начинающихся с" ;;
         *:no_match) echo "no file starts with" ;;
+        tr:upd_avail) echo "GitHub üzerinde yeni bir REICH güncellemesi mevcut." ;;
+        ru:upd_avail) echo "На GitHub доступно обновление REICH." ;;
+        *:upd_avail) echo "A new REICH update is available on GitHub." ;;
+        tr:upd_ask) echo "Ayarlar korunarak güncellensin mi? [e/h]" ;;
+        ru:upd_ask) echo "Обновить с сохранением настроек? [y/n]" ;;
+        *:upd_ask) echo "Update while keeping your settings? [y/n]" ;;
+        tr:upd_done) echo "Güncelleme tamamlandı, ayarlar korundu." ;;
+        ru:upd_done) echo "Обновление завершено, настройки сохранены." ;;
+        *:upd_done) echo "Update completed, your settings were preserved." ;;
+        tr:upd_fail) echo "Güncelleme doğrulanamadı, değişiklik yapılmadı." ;;
+        ru:upd_fail) echo "Ошибка проверки обновления, изменения отменены." ;;
+        *:upd_fail) echo "Update verification failed, nothing was changed." ;;
+        tr:upd_latest) echo "REICH zaten güncel." ;;
+        ru:upd_latest) echo "У вас уже последняя версия REICH." ;;
+        *:upd_latest) echo "REICH is already up to date." ;;
+        tr:upd_offline) echo "GitHub deposuna ulaşılamadı." ;;
+        ru:upd_offline) echo "Не удалось подключиться к репозиторию GitHub." ;;
+        *:upd_offline) echo "Could not reach the GitHub repository." ;;
     esac
 }
 
@@ -115,19 +127,17 @@ _reich_month() {
 
 _reich_now_ms() {
     if [ -n "${EPOCHREALTIME:-}" ]; then
-        local sec frac
-        sec="${EPOCHREALTIME%.*}"
-        frac="${EPOCHREALTIME#*.}"
-        frac="${frac:0:3}"
-        while [ "${#frac}" -lt 3 ]; do frac="${frac}0"; done
-        printf '%s%s\n' "$sec" "$((10#$frac))"
-    else
-        date +%s%3N 2>/dev/null || printf '%s000\n' "$(date +%s)"
+        local clean="${EPOCHREALTIME//[^0-9]/}"
+        clean="${clean:0:13}"
+        [ -n "$clean" ] && { printf '%s\n' "$clean"; return; }
     fi
+    date +%s%3N 2>/dev/null || printf '%s000\n' "$(date +%s)"
 }
 
 _reich_timer_preexec() {
-    [ "${BASH_COMMAND:-}" = "_reich_prompt" ] && return
+    case "${BASH_COMMAND:-}" in
+        _reich_prompt|_reich_timer_finish*) return ;;
+    esac
     if [ "$_REICH_CMD_ACTIVE" -eq 0 ]; then
         _REICH_CMD_START="$(_reich_now_ms)"
         _REICH_CMD_ACTIVE=1
@@ -136,14 +146,16 @@ _reich_timer_preexec() {
 
 _reich_timer_finish() {
     _REICH_LAST_DUR=""
-    if [ "$_REICH_CMD_ACTIVE" -eq 1 ] && [ -n "$_REICH_CMD_START" ]; then
+    if [ "$_REICH_CMD_ACTIVE" -eq 1 ] && [[ "$_REICH_CMD_START" =~ ^[0-9]+$ ]]; then
         local end_ms diff_ms whole tenths
         end_ms="$(_reich_now_ms)"
-        diff_ms=$(( end_ms - _REICH_CMD_START ))
-        if [ "$diff_ms" -ge 5000 ]; then
-            whole=$(( diff_ms / 1000 ))
-            tenths=$(( (diff_ms % 1000) / 100 ))
-            _REICH_LAST_DUR="${whole}.${tenths}s"
+        if [[ "$end_ms" =~ ^[0-9]+$ ]] && [ "$end_ms" -ge "$_REICH_CMD_START" ]; then
+            diff_ms=$(( end_ms - _REICH_CMD_START ))
+            if [ "$diff_ms" -ge 3000 ]; then
+                whole=$(( diff_ms / 1000 ))
+                tenths=$(( (diff_ms % 1000) / 100 ))
+                _REICH_LAST_DUR="${whole}.${tenths}s"
+            fi
         fi
     fi
     _REICH_CMD_START=""
@@ -185,7 +197,7 @@ _reich_banner() {
     local red=$'\033[38;5;196m' reset=$'\033[0m' grey=$'\033[38;5;245m'
     local width=$(( ${COLUMNS:-80} - 2 )) line free
     [ "$width" -lt 20 ] && width=20
-    line="$(printf '%*s' "$width" '' | tr ' ' '─')"
+    line="$(printf '─%.0s' $(seq 1 $width))"
     free="$(df -h "$HOME" | awk 'NR==2 {print $4}')"
     printf '\033]12;#0000CD\007'
     echo "${red}╭${line}╮${reset}"
@@ -193,6 +205,77 @@ _reich_banner() {
     echo "${red}│${reset}"
     echo "${red}╰─[ ${grey}$(date +%d) $(_reich_month) ◆ $(date +%H:%M) ${red}]─[ ${grey}$free $(_t free) ${red}]${reset}"
     echo
+}
+
+_reich_check_update() {
+    command -v curl >/dev/null 2>&1 || return 1
+    [ -n "${PREFIX:-}" ] || return 1
+
+    local target="$PREFIX/etc/bash.bashrc"
+    local tmp_dir tmp_bash tmp_inst changed=0
+    tmp_dir="$(mktemp -d "$HOME/.reich-upd.XXXXXX" 2>/dev/null)" || return 1
+    tmp_bash="$tmp_dir/bash.bashrc"
+    tmp_inst="$tmp_dir/install.sh"
+
+    if ! curl -fsSL --connect-timeout 3 --max-time 6 "$REICH_REPO_RAW/bash.bashrc" -o "$tmp_bash" 2>/dev/null; then
+        rm -rf "$tmp_dir"
+        printf '  \033[38;5;245m%s\033[0m\n\n' "$(_t upd_offline)"
+        return 1
+    fi
+
+    curl -fsSL --connect-timeout 3 --max-time 6 "$REICH_REPO_RAW/install.sh" -o "$tmp_inst" 2>/dev/null || true
+
+    if [ ! -f "$target" ] || ! cmp -s "$tmp_bash" "$target"; then
+        changed=1
+    elif [ -f "$tmp_inst" ] && [ -f "$HOME/Reich/install.sh" ] && ! cmp -s "$tmp_inst" "$HOME/Reich/install.sh"; then
+        changed=1
+    fi
+
+    if [ "$changed" -eq 0 ]; then
+        rm -rf "$tmp_dir"
+        printf '  \033[38;5;84m%s\033[0m\n\n' "$(_t upd_latest)"
+        return 0
+    fi
+
+    local gold=$'\033[1;38;5;221m' red=$'\033[38;5;196m' green=$'\033[1;38;5;84m' reset=$'\033[0m'
+    printf '  %s◆ %s%s\n' "$gold" "$(_t upd_avail)" "$reset"
+    printf '  %s%s: %s' "$red" "$(_t upd_ask)" "$reset"
+    local answer
+    read -r answer
+    if ! _reich_yes "$answer"; then
+        rm -rf "$tmp_dir"
+        printf '  %s\n\n' "$(_t cancelled)"
+        return 0
+    fi
+
+    if ! bash -n "$tmp_bash" 2>/dev/null; then
+        rm -rf "$tmp_dir"
+        printf '  %s%s%s\n\n' "$red" "$(_t upd_fail)" "$reset"
+        return 1
+    fi
+
+    local backup="$HOME/.reich-backup-$(date +%Y%m%d-%H%M%S)"
+    mkdir -p "$backup"
+    [ -f "$target" ] && cp "$target" "$backup/bash.bashrc"
+    [ -f "$REICH_CONF" ] && cp "$REICH_CONF" "$backup/.reich.conf"
+
+    cp "$tmp_bash" "$target"
+    if [ -f "$tmp_inst" ] && [ -d "$HOME/Reich" ] && bash -n "$tmp_inst" 2>/dev/null; then
+        cp "$tmp_inst" "$HOME/Reich/install.sh"
+        chmod +x "$HOME/Reich/install.sh"
+        cp "$tmp_bash" "$HOME/Reich/bash.bashrc"
+    fi
+
+    _reich_save
+    rm -rf "$tmp_dir"
+
+    printf '  %s%s%s\n\n' "$green" "$(_t upd_done)" "$reset"
+    exec bash
+}
+
+update() {
+    echo
+    _reich_check_update
 }
 
 banner() {
@@ -243,7 +326,7 @@ _reich_prompt() {
     fi
 
     printf '\033]12;#0000CD\007'
-    PS1="\[\033[38;5;196m\]╭──[ \[\033[1;37m\]root\[\033[38;5;196m\]@\[\033[1;38;5;226m\]termux\[\033[0;38;5;196m\] ]─[ \[\033[1;38;5;39m\]\w\[\033[0;38;5;196m\] ]─[ \[\033[38;5;245m\]$files $(_t file) · $folders $(_t folder)\[\033[38;5;196m\] ]${dur_seg}\n\[\033[38;5;21m\]╰──╼ \[\033[1;38;5;82m\]# \[\033[38;5;21m\]"
+    PS1="\[\033[38;5;196m\]╭──[ \[\033[1;37m\]root\[\033[38;5;196m\]@\[\033[1;38;5;226m\]termux\[\033[0;38;5;196m\] ]─[ \[\033[1;38;5;39m\]\w\[\033[0;38;5;196m\] ]─[ \[\033[38;5;245m\]$files $(_t file) · $folders $(_t folder)\[\033[38;5;196m\] ]${dur_seg}\n\[\033[38;5;21m\]╰──╼ \[\033[1;38;5;84m\]# \[\033[38;5;21m\]"
 }
 PROMPT_COMMAND="_reich_prompt"
 
@@ -256,7 +339,7 @@ _reich_pick() {
     [ "${#matches[@]}" -eq 0 ] && return 2
     echo
     for i in "${!matches[@]}"; do
-        printf '\033[38;5;196m  [%s]\033[0m \033[38;5;82m%s\033[0m \033[38;5;245m(%s)\033[0m\n' "$((i + 1))" "${matches[$i]}" "$(du -h "${matches[$i]}" | cut -f1)"
+        printf '\033[38;5;196m  [%s]\033[0m \033[38;5;84m%s\033[0m \033[38;5;245m(%s)\033[0m\n' "$((i + 1))" "${matches[$i]}" "$(du -h "${matches[$i]}" | cut -f1)"
     done
     echo; printf '  %s [0-%s]: ' "$(_t select_file)" "${#matches[@]}"; read -r choice
     [ "$choice" = "0" ] && return 1
@@ -267,46 +350,94 @@ _reich_pick() {
     return 0
 }
 
-_reich_ll_group_pairs() {
-    local item_color="$1" meta_color="$2" kind="$3"
-    shift 3
+_reich_item_meta() {
+    local target="$1" kind="$2"
+    local mtime size
+    mtime="$(date -r "$target" '+%d.%m.%Y %H:%M' 2>/dev/null)"
+    if [ "$kind" = "dir" ]; then
+        printf '%s' "$mtime"
+    else
+        size="$(du -h -- "$target" 2>/dev/null | cut -f1)"
+        printf '%s · %s' "$size" "$mtime"
+    fi
+}
+
+_reich_ll_box() {
+    local title="$1" title_color="$2" item_color="$3" kind="$4"
+    shift 4
     local items=("$@")
     local total="${#items[@]}"
-    local idx=0 left right l_meta r_meta col_w=34
+
+    local red=$'\033[38;5;196m'
+    local dim=$'\033[38;5;246m'
+    local reset=$'\033[0m'
+
+    local term_w="${COLUMNS:-60}"
+    [ "$term_w" -lt 36 ] && term_w=36
+    local inner_w=$(( term_w - 2 ))
+    local line
+    line="$(printf '─%.0s' $(seq 1 $inner_w))"
+
+    local badge="${title} (${total})"
+    local slot_w=$(( inner_w - 4 ))
+    local pad_total=$(( slot_w - ${#badge} - 2 ))
+    [ "$pad_total" -lt 2 ] && pad_total=2
+    local left_pad=$(( pad_total / 2 ))
+    local right_pad=$(( pad_total - left_pad ))
+
+    local l_bar r_bar
+    l_bar="$(printf '─%.0s' $(seq 1 $left_pad))"
+    r_bar="$(printf '─%.0s' $(seq 1 $right_pad))"
+
+    printf '%s╭─%s[ %s%s%s ]%s─╮%s\n' \
+        "$red" "$l_bar" "$title_color" "$badge" "$red" "$r_bar" "$reset"
 
     if [ "$total" -eq 0 ]; then
-        printf '   %b%s%b\n' "$meta_color" "$(_t none)" '\033[0m'
+        printf '%s│%s  %s%s%s\n' "$red" "$reset" "$dim" "$(_t none)" "$reset"
+        printf '%s╰%s╯%s\n' "$red" "$line" "$reset"
         return
     fi
 
+    local col_w=$(( (inner_w - 6) / 2 ))
+    [ "$col_w" -lt 14 ] && col_w=14
+
+    local idx=0 left right l_meta r_meta
     while [ "$idx" -lt "$total" ]; do
         left="${items[$idx]#./}"
-        if [ "$kind" = "dir" ]; then
-            l_meta="$(ls -ld -- "$left" 2>/dev/null | awk '{print $6" "$7}')"
-        else
-            l_meta="$(du -h -- "$left" 2>/dev/null | cut -f1)"
-        fi
+        l_meta="$(_reich_item_meta "$left" "$kind")"
 
         if [ $((idx + 1)) -lt "$total" ]; then
             right="${items[$((idx + 1))]#./}"
-            if [ "$kind" = "dir" ]; then
-                r_meta="$(ls -ld -- "$right" 2>/dev/null | awk '{print $6" "$7}')"
+            r_meta="$(_reich_item_meta "$right" "$kind")"
+
+            if [ "${#left}" -ge "$col_w" ] || [ "${#right}" -ge "$col_w" ]; then
+                printf '%s│%s  %s%s%s\n' "$red" "$reset" "$item_color" "$left" "$reset"
+                printf '%s│%s    %s%s%s\n' "$red" "$reset" "$dim" "$l_meta" "$reset"
+                printf '%s│%s  %s%s%s\n' "$red" "$reset" "$item_color" "$right" "$reset"
+                printf '%s│%s    %s%s%s\n' "$red" "$reset" "$dim" "$r_meta" "$reset"
             else
-                r_meta="$(du -h -- "$right" 2>/dev/null | cut -f1)"
+                printf '%s│%s  %s%-*s%s  %s%s%s\n' \
+                    "$red" "$reset" \
+                    "$item_color" "$col_w" "$left" "$reset" \
+                    "$item_color" "$right" "$reset"
+                printf '%s│%s  %s%-*s%s  %s%s%s\n' \
+                    "$red" "$reset" \
+                    "$dim" "$col_w" "$l_meta" "$reset" \
+                    "$dim" "$r_meta" "$reset"
             fi
-            printf '   %b%-*s%b %b[%s]%b    %b%s%b %b[%s]%b\n' \
-                "$item_color" "$col_w" "$left" '\033[0m' \
-                "$meta_color" "$l_meta" '\033[0m' \
-                "$item_color" "$right" '\033[0m' \
-                "$meta_color" "$r_meta" '\033[0m'
             idx=$((idx + 2))
         else
-            printf '   %b%s%b %b[%s]%b\n' \
-                "$item_color" "$left" '\033[0m' \
-                "$meta_color" "$l_meta" '\033[0m'
+            printf '%s│%s  %s%s%s\n' "$red" "$reset" "$item_color" "$left" "$reset"
+            printf '%s│%s    %s%s%s\n' "$red" "$reset" "$dim" "$l_meta" "$reset"
             idx=$((idx + 1))
         fi
+
+        if [ "$idx" -lt "$total" ]; then
+            printf '%s│%s\n' "$red" "$reset"
+        fi
     done
+
+    printf '%s╰%s╯%s\n' "$red" "$line" "$reset"
 }
 
 ll() {
@@ -317,11 +448,9 @@ ll() {
         *) filter="$1" ;;
     esac
 
-    local muted_green=$'\033[38;5;71m'
-    local soft_blue=$'\033[38;5;68m'
-    local dim=$'\033[38;5;244m'
-    local border=$'\033[38;5;196m'
-    local reset=$'\033[0m'
+    local bright_green=$'\033[1;38;5;84m'
+    local dir_cyan=$'\033[1;38;5;45m'
+    local file_gold=$'\033[1;38;5;221m'
 
     local dirs=() files=() raw_list=() item
 
@@ -348,12 +477,9 @@ ll() {
     done
 
     echo
-    printf '%b── %s (%s) ──%b\n\n' "$soft_blue" "$(_t folders_sec)" "${#dirs[@]}" "$reset"
-    _reich_ll_group_pairs "$muted_green" "$dim" "dir" "${dirs[@]}"
-
+    _reich_ll_box "$(_t folders_sec)" "$dir_cyan" "$bright_green" "dir" "${dirs[@]}"
     echo
-    printf '%b── %s (%s) ──%b\n\n' "$border" "$(_t files_sec)" "${#files[@]}" "$reset"
-    _reich_ll_group_pairs "$muted_green" "$dim" "file" "${files[@]}"
+    _reich_ll_box "$(_t files_sec)" "$file_gold" "$bright_green" "file" "${files[@]}"
     echo
 }
 
@@ -414,42 +540,97 @@ run() {
 
 complete -f view refresh run 2>/dev/null
 
+_reich_help_item() {
+    local cmd="$1" usage="$2" desc="$3" example="$4"
+    local green=$'\033[1;38;5;84m'
+    local cyan=$'\033[38;5;45m'
+    local dim=$'\033[38;5;246m'
+    local red=$'\033[38;5;196m'
+    local reset=$'\033[0m'
+
+    printf '%s│%s  %s%-12s%s %s%s%s\n' "$red" "$reset" "$green" "$cmd" "$reset" "$cyan" "$usage" "$reset"
+    printf '%s│%s  %s%s%s\n' "$red" "$reset" "$reset" "$desc" "$reset"
+    if [ -n "$example" ]; then
+        printf '%s│%s  %s$ %s%s\n' "$red" "$reset" "$dim" "$example" "$reset"
+    fi
+}
+
 help() {
     if [ "$#" -gt 0 ]; then
         builtin help "$@"
         return $?
     fi
-    local red=$'\033[38;5;196m' green=$'\033[38;5;71m' reset=$'\033[0m'
-    local width=$(( ${COLUMNS:-80} - 2 )) line
-    [ "$width" -lt 20 ] && width=20
-    line="$(printf '%*s' "$width" '' | tr ' ' '─')"
-    echo; echo "${red}╭${line}╮${reset}"
+    local red=$'\033[38;5;196m'
+    local gold=$'\033[1;38;5;221m'
+    local reset=$'\033[0m'
+    local width=$(( ${COLUMNS:-80} - 2 )) line sep
+    [ "$width" -lt 32 ] && width=32
+    line="$(printf '─%.0s' $(seq 1 $width))"
+    sep="$(printf '┄%.0s' $(seq 1 $((width - 2))))"
+
+    local title="REICH COMMANDS"
+    local pad=$(( width - ${#title} - 4 ))
+    [ "$pad" -lt 2 ] && pad=2
+    local l_p=$(( pad / 2 )) r_p=$(( pad - l_p ))
+
+    echo
+    printf '%s╭%s[ %s%s%s ]%s╮%s\n' \
+        "$red" "$(printf '─%.0s' $(seq 1 $l_p))" "$gold" "$title" "$red" "$(printf '─%.0s' $(seq 1 $r_p))" "$reset"
+
     case "$REICH_LANG" in
         tr)
-            echo "${red}│${reset}  ${green}ll${reset} [isim|-t|-s]"; echo "${red}│${reset}      Klasör ve dosyaları ayrı, 2'şerli gruplar halinde tam adıyla listeler"; echo "${red}│${reset}      ll        ll -t        ll -s"; echo "${red}│${reset}"
-            echo "${red}│${reset}  ${green}refresh${reset} <dosya>"; echo "${red}│${reset}      Dosyayı siler ve nano ile açar, önce onay sorar"; echo "${red}│${reset}      refresh or"; echo "${red}│${reset}"
-            echo "${red}│${reset}  ${green}view${reset} <dosya>"; echo "${red}│${reset}      Dosyayı silmeden nano ile açar"; echo "${red}│${reset}      view or"; echo "${red}│${reset}"
-            echo "${red}│${reset}  ${green}run${reset} <dosya>"; echo "${red}│${reset}      Dosyayı kontrol edip çalıştırır (5sn+ süre prompt'ta görünür)"; echo "${red}│${reset}      run or"; echo "${red}│${reset}"
-            echo "${red}│${reset}  ${green}banner${reset}"; echo "${red}│${reset}      İsmi yazın, 3 font alt alta listelenir, seçin"; echo "${red}│${reset}"
-            echo "${red}│${reset}  ${green}languages${reset}"; echo "${red}│${reset}      Arayüz dilini değiştirir: Türkçe, English, Русский"; echo "${red}│${reset}"
-            echo "${red}│${reset}  ${green}help${reset}"; echo "${red}│${reset}      Bu menüyü gösterir" ;;
+            _reich_help_item "ll" "[isim|-t|-s]" "Klasör ve dosyaları ayrı kutularda, tam adıyla, tarih ve boyutla listeler" "ll   ·   ll -t   ·   ll -s"
+            printf '%s│%s %s%s%s\n' "$red" "$reset" "$red" "$sep" "$reset"
+            _reich_help_item "refresh" "<dosya>" "Dosyayı sıfırlar ve nano ile açar, öncesinde onay ister" "refresh script.py"
+            printf '%s│%s %s%s%s\n' "$red" "$reset" "$red" "$sep" "$reset"
+            _reich_help_item "view" "<dosya>" "Dosyayı silmeden nano ile açar; satır değişimini gösterir" "view notes.txt"
+            printf '%s│%s %s%s%s\n' "$red" "$reset" "$red" "$sep" "$reset"
+            _reich_help_item "run" "<dosya>" "Sözdizimi kontrolü yapıp çalıştırır (3sn+ süre prompt'ta görünür)" "run app.py"
+            printf '%s│%s %s%s%s\n' "$red" "$reset" "$red" "$sep" "$reset"
+            _reich_help_item "banner" "" "Banner adını ve 3 font önizlemesini seçip kaydeder" "banner"
+            printf '%s│%s %s%s%s\n' "$red" "$reset" "$red" "$sep" "$reset"
+            _reich_help_item "languages" "" "Arayüz dilini değiştirir (Türkçe, English, Русский)" "languages"
+            printf '%s│%s %s%s%s\n' "$red" "$reset" "$red" "$sep" "$reset"
+            _reich_help_item "update" "" "GitHub deposunu kontrol eder ve ayarları koruyarak günceller" "update"
+            printf '%s│%s %s%s%s\n' "$red" "$reset" "$red" "$sep" "$reset"
+            _reich_help_item "help" "[komut]" "Bu komut menüsünü veya bash yardımını gösterir" "help"
+            ;;
         ru)
-            echo "${red}│${reset}  ${green}ll${reset} [имя|-t|-s]"; echo "${red}│${reset}      Папки и файлы раздельно группами по 2 с полными именами"; echo "${red}│${reset}      ll        ll -t        ll -s"; echo "${red}│${reset}"
-            echo "${red}│${reset}  ${green}refresh${reset} <файл>"; echo "${red}│${reset}      Очистить файл и открыть в nano, сначала спросит"; echo "${red}│${reset}      refresh or"; echo "${red}│${reset}"
-            echo "${red}│${reset}  ${green}view${reset} <файл>"; echo "${red}│${reset}      Открыть файл в nano без очистки"; echo "${red}│${reset}      view or"; echo "${red}│${reset}"
-            echo "${red}│${reset}  ${green}run${reset} <файл>"; echo "${red}│${reset}      Проверить и запустить файл (время >5с видно в строке)"; echo "${red}│${reset}      run or"; echo "${red}│${reset}"
-            echo "${red}│${reset}  ${green}banner${reset}"; echo "${red}│${reset}      Введите имя, 3 шрифта покажутся списком, выберите"; echo "${red}│${reset}"
-            echo "${red}│${reset}  ${green}languages${reset}"; echo "${red}│${reset}      Изменить язык интерфейса: Türkçe, English, Русский"; echo "${red}│${reset}"
-            echo "${red}│${reset}  ${green}help${reset}"; echo "${red}│${reset}      Показать это меню" ;;
+            _reich_help_item "ll" "[имя|-t|-s]" "Папки и файлы отдельно в блоках с полными именами, датой и размером" "ll   ·   ll -t   ·   ll -s"
+            printf '%s│%s %s%s%s\n' "$red" "$reset" "$red" "$sep" "$reset"
+            _reich_help_item "refresh" "<файл>" "Очищает файл и открывает в nano, предварительно запрашивая подтверждение" "refresh script.py"
+            printf '%s│%s %s%s%s\n' "$red" "$reset" "$red" "$sep" "$reset"
+            _reich_help_item "view" "<файл>" "Открывает файл в nano без очистки и показывает изменение строк" "view notes.txt"
+            printf '%s│%s %s%s%s\n' "$red" "$reset" "$red" "$sep" "$reset"
+            _reich_help_item "run" "<файл>" "Проверяет синтаксис и запускает файл (>3с время видно в строке)" "run app.py"
+            printf '%s│%s %s%s%s\n' "$red" "$reset" "$red" "$sep" "$reset"
+            _reich_help_item "banner" "" "Выбирает имя баннера и сохраняет один из 3 шрифтов" "banner"
+            printf '%s│%s %s%s%s\n' "$red" "$reset" "$red" "$sep" "$reset"
+            _reich_help_item "languages" "" "Меняет язык интерфейса (Türkçe, English, Русский)" "languages"
+            printf '%s│%s %s%s%s\n' "$red" "$reset" "$red" "$sep" "$reset"
+            _reich_help_item "update" "" "Проверяет обновления на GitHub с сохранением настроек" "update"
+            printf '%s│%s %s%s%s\n' "$red" "$reset" "$red" "$sep" "$reset"
+            _reich_help_item "help" "[команда]" "Показывает это меню или встроенную справку bash" "help"
+            ;;
         *)
-            echo "${red}│${reset}  ${green}ll${reset} [name|-t|-s]"; echo "${red}│${reset}      List folders and files separately in pairs with full names"; echo "${red}│${reset}      ll        ll -t        ll -s"; echo "${red}│${reset}"
-            echo "${red}│${reset}  ${green}refresh${reset} <file>"; echo "${red}│${reset}      Clear a file and open it in nano, asks first"; echo "${red}│${reset}      refresh or"; echo "${red}│${reset}"
-            echo "${red}│${reset}  ${green}view${reset} <file>"; echo "${red}│${reset}      Open a file in nano without clearing it"; echo "${red}│${reset}      view or"; echo "${red}│${reset}"
-            echo "${red}│${reset}  ${green}run${reset} <file>"; echo "${red}│${reset}      Check and run a file (5s+ duration shown in prompt)"; echo "${red}│${reset}      run or"; echo "${red}│${reset}"
-            echo "${red}│${reset}  ${green}banner${reset}"; echo "${red}│${reset}      Type a name, 3 fonts are listed, pick one"; echo "${red}│${reset}"
-            echo "${red}│${reset}  ${green}languages${reset}"; echo "${red}│${reset}      Change interface language: Türkçe, English, Русский"; echo "${red}│${reset}"
-            echo "${red}│${reset}  ${green}help${reset}"; echo "${red}│${reset}      Show this menu" ;;
+            _reich_help_item "ll" "[name|-t|-s]" "List folders and files in separate boxes with full names, date and size" "ll   ·   ll -t   ·   ll -s"
+            printf '%s│%s %s%s%s\n' "$red" "$reset" "$red" "$sep" "$reset"
+            _reich_help_item "refresh" "<file>" "Clear a file and open it in nano, asking for confirmation first" "refresh script.py"
+            printf '%s│%s %s%s%s\n' "$red" "$reset" "$red" "$sep" "$reset"
+            _reich_help_item "view" "<file>" "Open a file in nano without clearing it; shows line delta" "view notes.txt"
+            printf '%s│%s %s%s%s\n' "$red" "$reset" "$red" "$sep" "$reset"
+            _reich_help_item "run" "<file>" "Check syntax and run a file (3s+ duration appears in prompt)" "run app.py"
+            printf '%s│%s %s%s%s\n' "$red" "$reset" "$red" "$sep" "$reset"
+            _reich_help_item "banner" "" "Set banner name and pick one of 3 rendered font previews" "banner"
+            printf '%s│%s %s%s%s\n' "$red" "$reset" "$red" "$sep" "$reset"
+            _reich_help_item "languages" "" "Switch interface language (Türkçe, English, Русский)" "languages"
+            printf '%s│%s %s%s%s\n' "$red" "$reset" "$red" "$sep" "$reset"
+            _reich_help_item "update" "" "Check GitHub for updates and apply while keeping your settings" "update"
+            printf '%s│%s %s%s%s\n' "$red" "$reset" "$red" "$sep" "$reset"
+            _reich_help_item "help" "[command]" "Show this command menu or built-in bash help" "help"
+            ;;
     esac
+
     echo "${red}╰${line}╯${reset}"; echo
 }
 
