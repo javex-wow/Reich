@@ -45,6 +45,16 @@ fi
 
 cp "$SOURCE" "$TARGET"
 
+mkdir -p "$HOME/.termux"
+COLORS="$HOME/.termux/colors.properties"
+touch "$COLORS"
+if grep -q '^cursor=' "$COLORS"; then
+    sed -i 's/^cursor=.*/cursor=#0000CD/' "$COLORS"
+else
+    echo 'cursor=#0000CD' >> "$COLORS"
+fi
+command -v termux-reload-settings >/dev/null 2>&1 && termux-reload-settings
+
 while true; do
     printf '  Banner name (3-9 characters, English letters and numbers): '
     read -r NAME < /dev/tty
