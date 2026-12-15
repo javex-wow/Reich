@@ -1,3 +1,4 @@
+
 # REICH
 
 REICH_CONF="$HOME/.reich.conf"
@@ -5,15 +6,26 @@ REICH_NAME="REICH"
 REICH_FONT="1"
 REICH_LANG="en"
 
+_REICH_CMD_START=""
+_REICH_CMD_ACTIVE=0
+_REICH_LAST_DUR=""
+
 _reich_load() {
     [ -f "$REICH_CONF" ] || return 0
     local key value
     while IFS='=' read -r key value; do
+        value="${value%\'}"; value="${value#\'}"
         value="${value%\"}"; value="${value#\"}"
         case "$key" in
-            REICH_NAME) REICH_NAME="$value" ;;
-            REICH_FONT) REICH_FONT="$value" ;;
-            REICH_LANG) REICH_LANG="$value" ;;
+            REICH_NAME)
+                [[ "$value" =~ ^[A-Z0-9]{3,9}$ ]] && REICH_NAME="$value"
+                ;;
+            REICH_FONT)
+                [[ "$value" =~ ^[1-3]$ ]] && REICH_FONT="$value"
+                ;;
+            REICH_LANG)
+                [[ "$value" =~ ^(tr|en|ru)$ ]] && REICH_LANG="$value"
+                ;;
         esac
     done < "$REICH_CONF"
 }
@@ -33,6 +45,9 @@ _t() {
         tr:free) echo "boş" ;; ru:free) echo "свободно" ;; *:free) echo "free" ;;
         tr:file) echo "dosya" ;; ru:file) echo "файлов" ;; *:file) echo "file" ;;
         tr:folder) echo "klasör" ;; ru:folder) echo "папок" ;; *:folder) echo "folder" ;;
+        tr:folders_sec) echo "KLASÖRLER" ;; ru:folders_sec) echo "ПАПКИ" ;; *:folders_sec) echo "FOLDERS" ;;
+        tr:files_sec) echo "DOSYALAR" ;; ru:files_sec) echo "ФАЙЛЫ" ;; *:files_sec) echo "FILES" ;;
+        tr:none) echo "yok" ;; ru:none) echo "нет" ;; *:none) echo "none" ;;
         tr:enter_name) echo "Banner ismini yazın" ;;
         ru:enter_name) echo "Введите имя баннера" ;;
         *:enter_name) echo "Enter banner name" ;;
@@ -98,6 +113,45 @@ _reich_month() {
     esac
 }
 
+_reich_now_ms() {
+    if [ -n "${EPOCHREALTIME:-}" ]; then
+        local sec frac
+        sec="${EPOCHREALTIME%.*}"
+        frac="${EPOCHREALTIME#*.}"
+        frac="${frac:0:3}"
+        while [ "${#frac}" -lt 3 ]; do frac="${frac}0"; done
+        printf '%s%s\n' "$sec" "$((10#$frac))"
+    else
+        date +%s%3N 2>/dev/null || printf '%s000\n' "$(date +%s)"
+    fi
+}
+
+_reich_timer_preexec() {
+    [ "${BASH_COMMAND:-}" = "_reich_prompt" ] && return
+    if [ "$_REICH_CMD_ACTIVE" -eq 0 ]; then
+        _REICH_CMD_START="$(_reich_now_ms)"
+        _REICH_CMD_ACTIVE=1
+    fi
+}
+
+_reich_timer_finish() {
+    _REICH_LAST_DUR=""
+    if [ "$_REICH_CMD_ACTIVE" -eq 1 ] && [ -n "$_REICH_CMD_START" ]; then
+        local end_ms diff_ms whole tenths
+        end_ms="$(_reich_now_ms)"
+        diff_ms=$(( end_ms - _REICH_CMD_START ))
+        if [ "$diff_ms" -ge 5000 ]; then
+            whole=$(( diff_ms / 1000 ))
+            tenths=$(( (diff_ms % 1000) / 100 ))
+            _REICH_LAST_DUR="${whole}.${tenths}s"
+        fi
+    fi
+    _REICH_CMD_START=""
+    _REICH_CMD_ACTIVE=0
+}
+
+trap '_reich_timer_preexec' DEBUG
+
 _reich_figlet() {
     local font="$1" text="$2"
     local w=$(( ${COLUMNS:-80} - 6 ))
@@ -131,7 +185,7 @@ _reich_banner() {
     local red=$'\033[38;5;196m' reset=$'\033[0m' grey=$'\033[38;5;245m'
     local width=$(( ${COLUMNS:-80} - 2 )) line free
     [ "$width" -lt 20 ] && width=20
-    line="$(printf '─%.0s' $(seq 1 $width))"
+    line="$(printf '%*s' "$width" '' | tr ' ' '─')"
     free="$(df -h "$HOME" | awk 'NR==2 {print $4}')"
     printf '\033]12;#0000CD\007'
     echo "${red}╭${line}╮${reset}"
@@ -172,11 +226,24 @@ languages() {
 }
 
 _reich_prompt() {
-    local files folders
-    files=$(find . -maxdepth 1 -type f 2>/dev/null | wc -l)
-    folders=$(find . -maxdepth 1 -mindepth 1 -type d 2>/dev/null | wc -l)
+    _reich_timer_finish
+    local files=0 folders=0 entry
+    for entry in ./* .[!.]* ..?*; do
+        [ -e "$entry" ] || continue
+        if [ -d "$entry" ] && [ ! -L "$entry" ]; then
+            folders=$((folders + 1))
+        elif [ -f "$entry" ] || [ -L "$entry" ]; then
+            files=$((files + 1))
+        fi
+    done
+
+    local dur_seg=""
+    if [ -n "$_REICH_LAST_DUR" ]; then
+        dur_seg="─[ \[\033[1;38;5;214m\]${_REICH_LAST_DUR}\[\033[0;38;5;196m\] ]"
+    fi
+
     printf '\033]12;#0000CD\007'
-    PS1="\[\033[38;5;196m\]╭──[ \[\033[1;37m\]root\[\033[38;5;196m\]@\[\033[1;38;5;226m\]termux\[\033[0;38;5;196m\] ]─[ \[\033[1;38;5;39m\]\w\[\033[0;38;5;196m\] ]─[ \[\033[38;5;245m\]$files $(_t file) · $folders $(_t folder)\[\033[38;5;196m\] ]\n\[\033[38;5;21m\]╰──╼ \[\033[1;38;5;82m\]# \[\033[38;5;21m\]"
+    PS1="\[\033[38;5;196m\]╭──[ \[\033[1;37m\]root\[\033[38;5;196m\]@\[\033[1;38;5;226m\]termux\[\033[0;38;5;196m\] ]─[ \[\033[1;38;5;39m\]\w\[\033[0;38;5;196m\] ]─[ \[\033[38;5;245m\]$files $(_t file) · $folders $(_t folder)\[\033[38;5;196m\] ]${dur_seg}\n\[\033[38;5;21m\]╰──╼ \[\033[1;38;5;82m\]# \[\033[38;5;21m\]"
 }
 PROMPT_COMMAND="_reich_prompt"
 
@@ -200,13 +267,94 @@ _reich_pick() {
     return 0
 }
 
+_reich_ll_group_pairs() {
+    local item_color="$1" meta_color="$2" kind="$3"
+    shift 3
+    local items=("$@")
+    local total="${#items[@]}"
+    local idx=0 left right l_meta r_meta col_w=34
+
+    if [ "$total" -eq 0 ]; then
+        printf '   %b%s%b\n' "$meta_color" "$(_t none)" '\033[0m'
+        return
+    fi
+
+    while [ "$idx" -lt "$total" ]; do
+        left="${items[$idx]#./}"
+        if [ "$kind" = "dir" ]; then
+            l_meta="$(ls -ld -- "$left" 2>/dev/null | awk '{print $6" "$7}')"
+        else
+            l_meta="$(du -h -- "$left" 2>/dev/null | cut -f1)"
+        fi
+
+        if [ $((idx + 1)) -lt "$total" ]; then
+            right="${items[$((idx + 1))]#./}"
+            if [ "$kind" = "dir" ]; then
+                r_meta="$(ls -ld -- "$right" 2>/dev/null | awk '{print $6" "$7}')"
+            else
+                r_meta="$(du -h -- "$right" 2>/dev/null | cut -f1)"
+            fi
+            printf '   %b%-*s%b %b[%s]%b    %b%s%b %b[%s]%b\n' \
+                "$item_color" "$col_w" "$left" '\033[0m' \
+                "$meta_color" "$l_meta" '\033[0m' \
+                "$item_color" "$right" '\033[0m' \
+                "$meta_color" "$r_meta" '\033[0m'
+            idx=$((idx + 2))
+        else
+            printf '   %b%s%b %b[%s]%b\n' \
+                "$item_color" "$left" '\033[0m' \
+                "$meta_color" "$l_meta" '\033[0m'
+            idx=$((idx + 1))
+        fi
+    done
+}
+
 ll() {
+    local mode="" filter=""
     case "${1:-}" in
-        -t) ls -lt --color=auto ;;
-        -s) ls -lS --color=auto ;;
-        "") ls -l --color=auto ;;
-        *) ls -ld --color=auto "$1"* 2>/dev/null || ls -l --color=auto "$1" ;;
+        -t|-s) mode="$1" ;;
+        "") mode="" ;;
+        *) filter="$1" ;;
     esac
+
+    local muted_green=$'\033[38;5;71m'
+    local soft_blue=$'\033[38;5;68m'
+    local dim=$'\033[38;5;244m'
+    local border=$'\033[38;5;196m'
+    local reset=$'\033[0m'
+
+    local dirs=() files=() raw_list=() item
+
+    if [ -n "$filter" ]; then
+        for item in "${filter}"*; do
+            [ -e "$item" ] || continue
+            raw_list+=("$item")
+        done
+    else
+        case "$mode" in
+            -t) mapfile -t raw_list < <(ls -1t 2>/dev/null) ;;
+            -s) mapfile -t raw_list < <(ls -1S 2>/dev/null) ;;
+            *)  mapfile -t raw_list < <(ls -1 2>/dev/null) ;;
+        esac
+    fi
+
+    for item in "${raw_list[@]}"; do
+        [ -e "$item" ] || continue
+        if [ -d "$item" ]; then
+            dirs+=("$item")
+        elif [ -f "$item" ]; then
+            files+=("$item")
+        fi
+    done
+
+    echo
+    printf '%b── %s (%s) ──%b\n\n' "$soft_blue" "$(_t folders_sec)" "${#dirs[@]}" "$reset"
+    _reich_ll_group_pairs "$muted_green" "$dim" "dir" "${dirs[@]}"
+
+    echo
+    printf '%b── %s (%s) ──%b\n\n' "$border" "$(_t files_sec)" "${#files[@]}" "$reset"
+    _reich_ll_group_pairs "$muted_green" "$dim" "file" "${files[@]}"
+    echo
 }
 
 refresh() {
@@ -264,34 +412,40 @@ run() {
     esac
 }
 
+complete -f view refresh run 2>/dev/null
+
 help() {
-    local red=$'\033[38;5;196m' green=$'\033[38;5;82m' reset=$'\033[0m'
+    if [ "$#" -gt 0 ]; then
+        builtin help "$@"
+        return $?
+    fi
+    local red=$'\033[38;5;196m' green=$'\033[38;5;71m' reset=$'\033[0m'
     local width=$(( ${COLUMNS:-80} - 2 )) line
     [ "$width" -lt 20 ] && width=20
-    line="$(printf '─%.0s' $(seq 1 $width))"
+    line="$(printf '%*s' "$width" '' | tr ' ' '─')"
     echo; echo "${red}╭${line}╮${reset}"
     case "$REICH_LANG" in
         tr)
-            echo "${red}│${reset}  ${green}ll${reset} [isim|-t|-s]"; echo "${red}│${reset}      Dosyaları boyut ve tarihle listeler"; echo "${red}│${reset}      ll        ll -t        ll -s"; echo "${red}│${reset}"
+            echo "${red}│${reset}  ${green}ll${reset} [isim|-t|-s]"; echo "${red}│${reset}      Klasör ve dosyaları ayrı, 2'şerli gruplar halinde tam adıyla listeler"; echo "${red}│${reset}      ll        ll -t        ll -s"; echo "${red}│${reset}"
             echo "${red}│${reset}  ${green}refresh${reset} <dosya>"; echo "${red}│${reset}      Dosyayı siler ve nano ile açar, önce onay sorar"; echo "${red}│${reset}      refresh or"; echo "${red}│${reset}"
             echo "${red}│${reset}  ${green}view${reset} <dosya>"; echo "${red}│${reset}      Dosyayı silmeden nano ile açar"; echo "${red}│${reset}      view or"; echo "${red}│${reset}"
-            echo "${red}│${reset}  ${green}run${reset} <dosya>"; echo "${red}│${reset}      Dosyayı kontrol edip çalıştırır"; echo "${red}│${reset}      run or"; echo "${red}│${reset}"
+            echo "${red}│${reset}  ${green}run${reset} <dosya>"; echo "${red}│${reset}      Dosyayı kontrol edip çalıştırır (5sn+ süre prompt'ta görünür)"; echo "${red}│${reset}      run or"; echo "${red}│${reset}"
             echo "${red}│${reset}  ${green}banner${reset}"; echo "${red}│${reset}      İsmi yazın, 3 font alt alta listelenir, seçin"; echo "${red}│${reset}"
             echo "${red}│${reset}  ${green}languages${reset}"; echo "${red}│${reset}      Arayüz dilini değiştirir: Türkçe, English, Русский"; echo "${red}│${reset}"
             echo "${red}│${reset}  ${green}help${reset}"; echo "${red}│${reset}      Bu menüyü gösterir" ;;
         ru)
-            echo "${red}│${reset}  ${green}ll${reset} [имя|-t|-s]"; echo "${red}│${reset}      Список файлов с размером и датой"; echo "${red}│${reset}      ll        ll -t        ll -s"; echo "${red}│${reset}"
+            echo "${red}│${reset}  ${green}ll${reset} [имя|-t|-s]"; echo "${red}│${reset}      Папки и файлы раздельно группами по 2 с полными именами"; echo "${red}│${reset}      ll        ll -t        ll -s"; echo "${red}│${reset}"
             echo "${red}│${reset}  ${green}refresh${reset} <файл>"; echo "${red}│${reset}      Очистить файл и открыть в nano, сначала спросит"; echo "${red}│${reset}      refresh or"; echo "${red}│${reset}"
             echo "${red}│${reset}  ${green}view${reset} <файл>"; echo "${red}│${reset}      Открыть файл в nano без очистки"; echo "${red}│${reset}      view or"; echo "${red}│${reset}"
-            echo "${red}│${reset}  ${green}run${reset} <файл>"; echo "${red}│${reset}      Проверить и запустить файл"; echo "${red}│${reset}      run or"; echo "${red}│${reset}"
+            echo "${red}│${reset}  ${green}run${reset} <файл>"; echo "${red}│${reset}      Проверить и запустить файл (время >5с видно в строке)"; echo "${red}│${reset}      run or"; echo "${red}│${reset}"
             echo "${red}│${reset}  ${green}banner${reset}"; echo "${red}│${reset}      Введите имя, 3 шрифта покажутся списком, выберите"; echo "${red}│${reset}"
             echo "${red}│${reset}  ${green}languages${reset}"; echo "${red}│${reset}      Изменить язык интерфейса: Türkçe, English, Русский"; echo "${red}│${reset}"
             echo "${red}│${reset}  ${green}help${reset}"; echo "${red}│${reset}      Показать это меню" ;;
         *)
-            echo "${red}│${reset}  ${green}ll${reset} [name|-t|-s]"; echo "${red}│${reset}      List files with size and date"; echo "${red}│${reset}      ll        ll -t        ll -s"; echo "${red}│${reset}"
+            echo "${red}│${reset}  ${green}ll${reset} [name|-t|-s]"; echo "${red}│${reset}      List folders and files separately in pairs with full names"; echo "${red}│${reset}      ll        ll -t        ll -s"; echo "${red}│${reset}"
             echo "${red}│${reset}  ${green}refresh${reset} <file>"; echo "${red}│${reset}      Clear a file and open it in nano, asks first"; echo "${red}│${reset}      refresh or"; echo "${red}│${reset}"
             echo "${red}│${reset}  ${green}view${reset} <file>"; echo "${red}│${reset}      Open a file in nano without clearing it"; echo "${red}│${reset}      view or"; echo "${red}│${reset}"
-            echo "${red}│${reset}  ${green}run${reset} <file>"; echo "${red}│${reset}      Check and run a file"; echo "${red}│${reset}      run or"; echo "${red}│${reset}"
+            echo "${red}│${reset}  ${green}run${reset} <file>"; echo "${red}│${reset}      Check and run a file (5s+ duration shown in prompt)"; echo "${red}│${reset}      run or"; echo "${red}│${reset}"
             echo "${red}│${reset}  ${green}banner${reset}"; echo "${red}│${reset}      Type a name, 3 fonts are listed, pick one"; echo "${red}│${reset}"
             echo "${red}│${reset}  ${green}languages${reset}"; echo "${red}│${reset}      Change interface language: Türkçe, English, Русский"; echo "${red}│${reset}"
             echo "${red}│${reset}  ${green}help${reset}"; echo "${red}│${reset}      Show this menu" ;;
