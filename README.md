@@ -4,7 +4,7 @@ A ready-made 'bash.bashrc' configuration for Termux. Banner includes four comman
 
 ## Setup
 
-pkg pkg update && pkg upgrade -y
+pkg update && pkg upgrade -y
 
 pkg install git
 
