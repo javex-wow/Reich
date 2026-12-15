@@ -31,8 +31,8 @@ _reich_save() {
 _t() {
     case "$REICH_LANG:$1" in
         tr:free) echo "boş" ;; ru:free) echo "свободно" ;; *:free) echo "free" ;;
-        tr:file) echo "dosya" ;; ru:file) echo "файлов" ;; *:file) echo "file" ;;
-        tr:folder) echo "klasör" ;; ru:folder) echo "папок" ;; *:folder) echo "folder" ;;
+        tr:file) echo "file" ;; ru:file) echo "файлов" ;; *:file) echo "file" ;;
+        tr:folder) echo "folder" ;; ru:folder) echo "папок" ;; *:folder) echo "folder" ;;
         tr:enter_name) echo "Banner ismini yazın" ;;
         ru:enter_name) echo "Введите имя баннера" ;;
         *:enter_name) echo "Enter banner name" ;;
@@ -52,7 +52,31 @@ _t() {
         tr:no_figlet) echo "figlet kurulu değil: pkg install figlet" ;;
         ru:no_figlet) echo "figlet не установлен: pkg install figlet" ;;
         *:no_figlet) echo "figlet is not installed: pkg install figlet" ;;
+        tr:lines) echo "satır" ;; ru:lines) echo "строк" ;; *:lines) echo "lines" ;;
+        tr:clear_q) echo "silinecek. Devam edilsin mi? [e/h]" ;;
+        ru:clear_q) echo "будет очищен. Продолжить? [y/n]" ;;
+        *:clear_q) echo "will be cleared. Continue? [y/n]" ;;
+        tr:not_exist) echo "yok. Oluşturulsun mu? [e/h]" ;;
+        ru:not_exist) echo "не существует. Создать? [y/n]" ;;
+        *:not_exist) echo "does not exist. Create it? [y/n]" ;;
+        tr:danger) echo "Uyarı: bu dosyada yıkıcı bir komut var." ;;
+        ru:danger) echo "Внимание: в этом файле есть разрушительная команда." ;;
+        *:danger) echo "Warning: this file contains a destructive command." ;;
+        tr:type_yes) echo "Devam etmek için evet yazın" ;;
+        ru:type_yes) echo "Введите yes, чтобы продолжить" ;;
+        *:type_yes) echo "Type yes to continue" ;;
+        tr:yes_word) echo "evet" ;; *:yes_word) echo "yes" ;;
+        tr:unknown_type) echo "bilinmeyen dosya türü" ;;
+        ru:unknown_type) echo "неизвестный тип файла" ;;
+        *:unknown_type) echo "unknown file type" ;;
+        tr:usage_file) echo "dosya adı gerekli" ;;
+        ru:usage_file) echo "нужно имя файла" ;;
+        *:usage_file) echo "file name required" ;;
     esac
+}
+
+_reich_yes() {
+    case "$1" in y|Y|e|E) return 0 ;; *) return 1 ;; esac
 }
 
 _reich_month() {
@@ -81,11 +105,13 @@ _reich_font_label() {
 }
 
 _reich_gradient() {
-    local colors=(255 255 225 219 213 197 196)
+    local colors=(255 217 210 203 196 196 160)
+    local trails=("░▒▓" "▓▒░" "▒░ " "░  " "   " "   " "   ")
     local i=0 line idx
     while IFS= read -r line; do
         idx=$(( i < ${#colors[@]} ? i : ${#colors[@]} - 1 ))
-        printf '\033[38;5;%sm%s\033[0m\n' "${colors[$idx]}" "$line"
+        printf '\033[38;5;88m%s\033[3;38;5;%sm%s\033[0m\n' \
+            "${trails[$idx]}" "${colors[$idx]}" "$line"
         i=$((i + 1))
     done
 }
@@ -96,10 +122,11 @@ _reich_banner() {
     local width=53 line free
     line="$(printf '─%.0s' $(seq 1 $width))"
     free="$(df -h "$HOME" | awk 'NR==2 {print $4}')"
+    printf '\033]12;#0000CD\007'
     echo "${red}╭${line}╮${reset}"
-    _reich_figlet "$REICH_FONT" "$REICH_NAME" | _reich_gradient | sed 's/^/│ /'
+    _reich_figlet "$REICH_FONT" "$REICH_NAME" | _reich_gradient | sed "s/^/${red}│${reset} /"
     echo "${red}│${reset}"
-    echo "${red}╰─[ $(date +%d) $(_reich_month) ◆ $(date +%H:%M) ]─[ $free $(_t free) ]${reset}"
+    echo "${red}╰─[ ${reset}$(date +%d) $(_reich_month) ◆ $(date +%H:%M) ${red}]─[ ${reset}$free $(_t free) ${red}]${reset}"
     echo
 }
 
@@ -158,7 +185,8 @@ _reich_prompt() {
     local files folders
     files=$(find . -maxdepth 1 -type f 2>/dev/null | wc -l)
     folders=$(find . -maxdepth 1 -mindepth 1 -type d 2>/dev/null | wc -l)
-    PS1="╭──[ \[\033[38;5;196m\]root@termux\[\033[0m\] ]─[ \[\033[38;5;39m\]\w\[\033[0m\] ]─[ $files $(_t file) · $folders $(_t folder) ]\n╰──╼ \[\033[38;5;39m\]#\[\033[0m\] "
+    printf '\033]12;#0000CD\007'
+    PS1="\[\033[38;5;196m\]╭──[ \[\033[1;37m\]root\[\033[38;5;196m\]@\[\033[1;38;5;226m\]termux\[\033[0;38;5;196m\] ]─[ \[\033[1;38;5;39m\]\w\[\033[0;38;5;196m\] ]─[ \[\033[0;37m\]$files $(_t file) · $folders $(_t folder)\[\033[38;5;196m\] ]\n\[\033[38;5;21m\]╰──╼ \[\033[1;38;5;82m\]#\[\033[0m\] "
 }
 PROMPT_COMMAND="_reich_prompt"
 
@@ -172,12 +200,12 @@ ll() {
 }
 
 refresh() {
-    [ -n "${1:-}" ] || { echo "refresh: file"; return 1; }
+    [ -n "${1:-}" ] || { echo "refresh: $(_t usage_file)"; return 1; }
     if [ -f "$1" ]; then
-        printf '%s (%s, %s lines) will be cleared. Continue? [y/n]: ' \
-            "$1" "$(du -h "$1" | cut -f1)" "$(wc -l < "$1")"
+        printf '%s (%s, %s %s) %s: ' "$1" "$(du -h "$1" | cut -f1)" \
+            "$(wc -l < "$1")" "$(_t lines)" "$(_t clear_q)"
         read -r answer
-        case "$answer" in y|Y) ;; *) return 0 ;; esac
+        _reich_yes "$answer" || return 0
     fi
     : > "$1"
     case "$1" in
@@ -188,28 +216,29 @@ refresh() {
 }
 
 view() {
-    [ -n "${1:-}" ] || { echo "view: file"; return 1; }
+    [ -n "${1:-}" ] || { echo "view: $(_t usage_file)"; return 1; }
     if [ ! -f "$1" ]; then
-        printf '%s does not exist. Create it? [y/n]: ' "$1"
+        printf '%s %s: ' "$1" "$(_t not_exist)"
         read -r answer
-        case "$answer" in y|Y) : > "$1" ;; *) return 0 ;; esac
+        _reich_yes "$answer" || return 0
+        : > "$1"
     fi
     local before after
     before=$(wc -l < "$1")
-    echo "$1: $before lines, $(du -h "$1" | cut -f1)"
+    echo "$1: $before $(_t lines), $(du -h "$1" | cut -f1)"
     nano "$1"
     after=$(wc -l < "$1")
-    echo "$1: $before -> $after lines"
+    echo "$1: $before -> $after $(_t lines)"
 }
 
 run() {
-    [ -n "${1:-}" ] && [ -f "$1" ] || { echo "run: file"; return 1; }
+    [ -n "${1:-}" ] && [ -f "$1" ] || { echo "run: $(_t usage_file)"; return 1; }
     local file="$1"; shift
     if grep -Eq 'rm[[:space:]]+-[a-z]*r[a-z]*f|mkfs|dd[[:space:]].*of=/dev' "$file"; then
-        echo "Warning: this file contains a destructive command."
-        printf 'Type yes to continue: '
+        echo "$(_t danger)"
+        printf '%s: ' "$(_t type_yes)"
         read -r answer
-        [ "$answer" = "yes" ] || return 0
+        [ "$answer" = "$(_t yes_word)" ] || return 0
     fi
     case "$file" in
         *.py) python3 -m py_compile "$file" && python3 "$file" "$@" ;;
@@ -219,19 +248,41 @@ run() {
         *.rb) ruby -c "$file" >/dev/null && ruby "$file" "$@" ;;
         *.pl) perl -c "$file" >/dev/null 2>&1 && perl "$file" "$@" ;;
         *.lua) lua "$file" "$@" ;;
-        *) echo "run: unknown file type: $file"; return 1 ;;
+        *) echo "run: $(_t unknown_type): $file"; return 1 ;;
     esac
 }
 
 help() {
     echo
-    echo "  ll [name|-t|-s]   List files with size and date"
-    echo "  refresh <file>    Clear a file and open it in nano"
-    echo "  view <file>       Open a file in nano without clearing it"
-    echo "  run <file>        Check and run a file"
-    echo "  banner            Change banner name and font"
-    echo "  languages         Change interface language"
-    echo "  help              Show this menu"
+    case "$REICH_LANG" in
+        tr)
+            echo "  ll [isim|-t|-s]   Dosyaları boyut ve tarihle listeler"
+            echo "  refresh <dosya>   Dosyayı siler ve nano ile açar"
+            echo "  view <dosya>      Dosyayı silmeden nano ile açar"
+            echo "  run <dosya>       Dosyayı kontrol edip çalıştırır"
+            echo "  banner            Banner ismini ve fontunu değiştirir"
+            echo "  languages         Arayüz dilini değiştirir"
+            echo "  help              Bu menüyü gösterir"
+            ;;
+        ru)
+            echo "  ll [имя|-t|-s]    Список файлов с размером и датой"
+            echo "  refresh <файл>    Очистить файл и открыть в nano"
+            echo "  view <файл>       Открыть файл в nano без очистки"
+            echo "  run <файл>        Проверить и запустить файл"
+            echo "  banner            Изменить имя и шрифт баннера"
+            echo "  languages         Изменить язык интерфейса"
+            echo "  help              Показать это меню"
+            ;;
+        *)
+            echo "  ll [name|-t|-s]   List files with size and date"
+            echo "  refresh <file>    Clear a file and open it in nano"
+            echo "  view <file>       Open a file in nano without clearing it"
+            echo "  run <file>        Check and run a file"
+            echo "  banner            Change banner name and font"
+            echo "  languages         Change interface language"
+            echo "  help              Show this menu"
+            ;;
+    esac
     echo
 }
 
