@@ -1,140 +1,118 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# REICH kurulum sihirbazi
-# Kullanim: bash install.sh
-# bash.bashrc bu dosyayla ayni klasorde olmali.
+# REICH installer
+
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-KAYNAK="$SCRIPT_DIR/bash.bashrc"
-HEDEF="$PREFIX/etc/bash.bashrc"
+SOURCE="$SCRIPT_DIR/bash.bashrc"
+TARGET="$PREFIX/etc/bash.bashrc"
 CONF="$HOME/.reich.conf"
-ZAMAN="$(date '+%Y%m%d-%H%M%S')"
-YEDEK="$HOME/.reich-yedek-$ZAMAN"
-FONT_ADI="ANSI Shadow"
-FONT_DOSYA="$PREFIX/share/figlet/$FONT_ADI.flf"
+BACKUP="$HOME/.reich-backup-$(date '+%Y%m%d-%H%M%S')"
 
-kirmizi=$'\e[38;5;196m'; yesil=$'\e[38;5;82m'; sari=$'\e[38;5;220m'; gri=$'\e[38;5;245m'; reset=$'\e[0m'
+echo "╭─[ REICH installer ]"
 
-echo "${kirmizi}╭─[ REICH kurulum sihirbazı ]${reset}"
-
-# 0) Termux mu?
 if [ -z "${PREFIX:-}" ] || [ ! -d "$PREFIX/etc" ]; then
-  echo "${kirmizi}✗ Bu sihirbaz Termux için aga, PREFIX bulunamadı.${reset}"
-  exit 1
-fi
-
-# 1) Kaynak dosya var mi, saglam mi?
-if [ ! -f "$KAYNAK" ]; then
-  echo "${kirmizi}✗ $KAYNAK bulunamadı aga.${reset}"
-  echo "${gri}  install.sh ile bash.bashrc aynı klasörde olmalı.${reset}"
-  echo "${gri}  Repo klasörünün içindeyken bash install.sh yaz.${reset}"
-  exit 1
-fi
-if ! bash -n "$KAYNAK" 2>/dev/null; then
-  echo "${kirmizi}✗ bash.bashrc bozuk, sözdizimi hatası var. Kurulum durdu, hiçbir şeye dokunulmadı.${reset}"
-  exit 1
-fi
-echo "${yesil}✓${reset} bash.bashrc bulundu ve sağlam"
-
-# 2) Zaten ayni mi?
-if [ -f "$HEDEF" ] && cmp -s "$KAYNAK" "$HEDEF"; then
-  echo "${sari}╭─[ Bu sürüm zaten kurulu, dosya değişmeyecek ]${reset}"
-  YEDEK="(yedek alınmadı, dosya aynıydı)"
-else
-  # 3) Yedek al
-  mkdir -p "$YEDEK"
-  [ -f "$HEDEF" ] && cp "$HEDEF" "$YEDEK/bash.bashrc"
-  [ -f "$CONF" ] && cp "$CONF" "$YEDEK/.reich.conf"
-  echo "${yesil}✓${reset} Eski hâlin yedeği alındı: $YEDEK"
-
-  # 4) Dosyayi degistir, hata olursa geri al
-  if ! cp "$KAYNAK" "$HEDEF"; then
-    echo "${kirmizi}✗ Kopyalama başarısız, eski dosya geri konuyor${reset}"
-    [ -f "$YEDEK/bash.bashrc" ] && cp "$YEDEK/bash.bashrc" "$HEDEF"
+    echo "✗ Run this inside Termux."
     exit 1
-  fi
-  if ! bash -n "$HEDEF" 2>/dev/null; then
-    echo "${kirmizi}✗ Yeni dosya bozuk çıktı, eski dosya geri konuyor${reset}"
-    [ -f "$YEDEK/bash.bashrc" ] && cp "$YEDEK/bash.bashrc" "$HEDEF"
-    exit 1
-  fi
-  echo "${yesil}✓${reset} bash.bashrc değiştirildi"
 fi
+if [ ! -f "$SOURCE" ]; then
+    echo "✗ bash.bashrc not found next to install.sh"
+    exit 1
+fi
+if ! bash -n "$SOURCE"; then
+    echo "✗ bash.bashrc is invalid. Nothing was changed."
+    exit 1
+fi
+echo "✓ bash.bashrc found and valid"
 
-# 5) Gerekli paketler
-for paket in figlet nano curl; do
-  if ! command -v "$paket" >/dev/null 2>&1; then
-    echo "${gri}  $paket kuruluyor...${reset}"
-    pkg install -y "$paket" >/dev/null 2>&1
-  fi
+for package in figlet nano; do
+    command -v "$package" >/dev/null 2>&1 || pkg install -y "$package"
 done
-command -v figlet >/dev/null 2>&1 && echo "${yesil}✓${reset} figlet hazır" || echo "${sari}⚠ figlet kurulamadı, banner REICH olarak kalacak${reset}"
-command -v nano >/dev/null 2>&1 && echo "${yesil}✓${reset} nano hazır" || echo "${sari}⚠ nano kurulamadı, view ve refresh çalışmaz${reset}"
+if ! command -v figlet >/dev/null 2>&1; then
+    echo "✗ figlet could not be installed."
+    exit 1
+fi
+echo "✓ figlet ready"
 
-# 6) Banner fontu: figlet paketiyle gelmiyor, indirip dogrula
-font_tamam=0
-if command -v figlet >/dev/null 2>&1; then
-  if figlet -f "$FONT_ADI" "REICH" >/dev/null 2>&1; then
-    font_tamam=1
-  else
-    mkdir -p "$PREFIX/share/figlet"
-    echo "${gri}  Banner fontu indiriliyor...${reset}"
-    for adres in \
-      "https://raw.githubusercontent.com/xero/figlet-fonts/master/ANSI%20Shadow.flf" \
-      "https://raw.githubusercontent.com/cmatsuoka/figlet/master/fonts/ANSI%20Shadow.flf"
-    do
-      if command -v curl >/dev/null 2>&1; then
-        curl -fsL --connect-timeout 10 "$adres" -o "$FONT_DOSYA" 2>/dev/null
-      elif command -v wget >/dev/null 2>&1; then
-        wget -q -T 10 "$adres" -O "$FONT_DOSYA" 2>/dev/null
-      fi
-      # Indirilen dosya gercekten calisiyor mu?
-      if [ -s "$FONT_DOSYA" ] && figlet -f "$FONT_ADI" "REICH" >/dev/null 2>&1; then
-        font_tamam=1
-        break
-      fi
-      rm -f "$FONT_DOSYA"
-    done
-  fi
-fi
-if [ "$font_tamam" -eq 1 ]; then
-  echo "${yesil}✓${reset} Banner fontu hazır"
-else
-  echo "${sari}⚠ Banner fontu indirilemedi aga, interneti kontrol edip sihirbazı tekrar çalıştır${reset}"
-  echo "${gri}  O zamana kadar banner boş görünür, diğer her şey çalışır${reset}"
-fi
+font_for() {
+    case "$1" in
+        1)
+            if figlet -f "ANSI Shadow" "A" >/dev/null 2>&1; then
+                echo "ANSI Shadow"
+            else
+                echo "shadow"
+            fi
+            ;;
+        2) echo "big" ;;
+        3) echo "slant" ;;
+    esac
+}
 
-# 7) Isim sor, onizle, kaydet
-if [ -r "$CONF" ]; then
-  eski_isim="$(sed -n 's/^REICH_NAME="\(.*\)"$/\1/p' "$CONF" | head -1)"
-  [ -n "$eski_isim" ] && echo "${gri}  Şimdiki ismin: $eski_isim (aynı kalsın istersen yine yaz)${reset}"
-fi
+font_label() {
+    case "$1" in
+        1) echo "Shadow" ;;
+        2) echo "Big" ;;
+        3) echo "Slant" ;;
+    esac
+}
+
+preview() {
+    local colors=(255 231 225 219 213 197 196)
+    local i=0 line
+    while IFS= read -r line; do
+        printf '\e[38;5;%sm%s\e[0m\n' "${colors[$(( i < 6 ? i : 6 ))]}" "$line"
+        i=$((i + 1))
+    done < <(figlet -f "$(font_for "$2")" "$1" 2>/dev/null || figlet "$1")
+}
 
 while true; do
-  printf '%s╭─[ Bannerda yazacak ismin? (3-9 harf, İngilizce harf/rakam) ]%s ' "$sari" "$reset"
-  read -r isim < /dev/tty
-  isim="${isim^^}"
-  if ! [[ "$isim" =~ ^[A-Z0-9]{3,9}$ ]]; then
-    echo "${kirmizi}✗ Olmadı aga: 3-9 arası, sadece İngilizce harf ve rakam.${reset}"
-    continue
-  fi
-  echo "${gri}  Önizleme:${reset}"
-  if [ "$font_tamam" -eq 1 ]; then
-    figlet -f "$FONT_ADI" "$isim"
-  else
-    echo "  $isim"
-  fi
-  printf '%s╭─[ %s olsun mu? [E/h] ]%s ' "$sari" "$isim" "$reset"
-  read -r onay < /dev/tty
-  case "$onay" in
-    h|H) continue ;;
-  esac
-  break
+    printf '╭─[ Banner name (1-10 chars, letters, numbers, - or _) ] '
+    read -r NAME < /dev/tty
+    NAME="${NAME^^}"
+    [[ "$NAME" =~ ^[A-Z0-9_-]{1,10}$ ]] && break
+    echo "✗ Invalid name. Please try again."
 done
 
-printf 'REICH_NAME="%s"\n' "$isim" > "$CONF"
-echo "${yesil}✓${reset} İsim kalıcı kaydedildi: $CONF"
+for i in 1 2 3; do
+    echo
+    printf '\e[1;36m  [%s] %s\e[0m\n' "$i" "$(font_label "$i")"
+    echo
+    preview "$NAME" "$i"
+done
 
-echo "${kirmizi}╰─[ Kurulum bitti aga. Terminali kapatıp aç, bannerın gelsin ]${reset}"
-echo "${gri}  Geri almak istersen yedeğin burada: $YEDEK${reset}"
-echo "${gri}  Komutları görmek için help yaz.${reset}"
+while true; do
+    echo
+    printf '╭─[ Choose font [1-3] ] '
+    read -r FONT < /dev/tty
+    case "$FONT" in
+        1|2|3) break ;;
+        *) echo "✗ Enter 1, 2 or 3." ;;
+    esac
+done
+
+mkdir -p "$BACKUP"
+[ -f "$TARGET" ] && cp "$TARGET" "$BACKUP/bash.bashrc"
+[ -f "$CONF" ] && cp "$CONF" "$BACKUP/.reich.conf"
+echo "✓ Backup saved: $BACKUP"
+
+if ! cp "$SOURCE" "$TARGET"; then
+    echo "✗ Copy failed. Restoring backup."
+    [ -f "$BACKUP/bash.bashrc" ] && cp "$BACKUP/bash.bashrc" "$TARGET"
+    exit 1
+fi
+if ! bash -n "$TARGET"; then
+    echo "✗ Installed file is invalid. Restoring backup."
+    [ -f "$BACKUP/bash.bashrc" ] && cp "$BACKUP/bash.bashrc" "$TARGET"
+    exit 1
+fi
+echo "✓ bash.bashrc installed"
+
+TMP="$(mktemp "$HOME/.reich.conf.XXXXXX")" || exit 1
+{
+    printf 'REICH_NAME="%s"\n' "$NAME"
+    printf 'REICH_FONT="%s"\n' "$FONT"
+    printf 'REICH_LANG="%s"\n' "en"
+} > "$TMP" && chmod 600 "$TMP" && mv "$TMP" "$CONF"
+echo "✓ Settings saved. Language: English"
+
+echo "╰─[ Done. Restart Termux. Commands: banner, languages, help ]"
